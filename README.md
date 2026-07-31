@@ -22,12 +22,6 @@ out the door.
    orders that actually get fulfilled) is generated automatically, showing the customer,
    shop, each color's pieces/meters/rate/amount, and the grand total. Printable.
 
-## No seeded fake account
-
-There's no demo admin login. Run the seed script (it only adds the 10 colors — that's
-fixed reference data, not a user), then just go to `/register`, sign up, and you're
-immediately a full-access user. Add your own shops from there.
-
 ## Folder structure
 
 ```
@@ -92,48 +86,3 @@ and fade/slide transitions on modals and page loads (`src/index.css`,
 `tailwind.config.js` `keyframes`). No extra animation library — all done with Tailwind's
 `@keyframes`/`animation` extensions to keep dependencies minimal.
 
-## Local setup
-
-### 1. Database
-```bash
-cd docker
-docker compose up -d postgres
-```
-
-### 2. Backend
-```bash
-cd server
-cp .env.example .env
-npm install
-npx prisma generate
-npx prisma migrate dev --name init
-npm run seed           # only seeds the 10 colors
-npm run dev            # http://localhost:5000
-```
-
-### 3. Frontend
-```bash
-cd client
-cp .env.example .env
-npm install
-npm run dev             # http://localhost:5173
-```
-
-Go to `http://localhost:5173/register`, sign up, and start adding your own shops.
-
-## Verified before delivery
-
-- All 22 backend `.js` files pass `node --check`.
-- The frontend was installed and taken through a full `vite build` — compiles clean.
-- Not verified here: `prisma migrate dev` against a live Postgres — this sandbox blocks
-  the network domain Prisma's engine binary downloads from. It'll pull fine on your own
-  machine with normal internet access; that's the one step to run first and confirm.
-
-## Try the all-or-nothing rule yourself
-
-1. Stock in 3 pieces of Red (any lengths) into a shop.
-2. Create an order for 5 pieces of Red.
-3. Try to fulfill it — the "Confirm Fulfillment" button stays disabled because you can
-   only select 3 of the 5 required, and the count shows in red.
-4. Lower the order to 3 pieces (or stock in 2 more), select them, confirm — the bill
-   generates with Bill No. 1.
