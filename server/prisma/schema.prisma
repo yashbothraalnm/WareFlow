@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum OrderStatus {
+  PENDING
+  FULFILLED
+  CANCELLED
+}
+
+enum OrderPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MovementType {
+  STOCK_IN
+  STOCK_OUT
+  TRANSFER
+}
+
+model User {
+  id            String         @id @default(uuid())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(EMPLOYEE)
+  isActive      Boolean        @default(true)
+  refreshTokens RefreshToken[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  ordersCreated Order[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  location  String?
+  createdAt DateTime @default(now())
+
+  takka  Takka[]
+  orders Order[]
+}
+
+// Fixed palette — capped at 10 colors, enforced in colorController.js
+model Color {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  hexCode   String?
+  createdAt DateTime @default(now())
+
+  takka      Takka[]
+  orderItems OrderItem[]
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  name      String
+  phone     String?
+  createdAt DateTime @default(now())
+
+  orders Order[]
+
+  @@index([name])
+}
+
+// One row per physical fabric roll ("takka" / "piece") received.
+model Takka {
+  id              String    @id @default(uuid())
+  colorId         String
+  color           Color     @relation(fields: [colorId], references: [id])
+  warehouseId     String
+  warehouse       Warehouse @relation(fields: [warehouseId], references: [id])
+  source          String // who/where this roll came from (the supplier/party)
+  receivedDate    DateTime
+  pricePerMeter   Decimal   @db.Decimal(10, 2) // cost price you paid the supplier
+  meters          Decimal   @db.Decimal(10, 2) // this roll's length
+  remainingMeters Decimal   @db.Decimal(10, 2) // 0 once sold or transferred away — a roll is never split
+
+  movements   StockMovement[]
+  allocations OrderItemAllocation[]
+  createdAt   DateTime              @default(now())
+
+  @@index([colorId, warehouseId, receivedDate])
+}
+
+// Full audit trail of every roll's movement.
+model StockMovement {
+  id            String       @id @default(uuid())
+  takkaId       String
+  takka         Takka        @relation(fields: [takkaId], references: [id])
+  colorId       String
+  warehouseId   String // the warehouse this movement is recorded against
+  type          MovementType
+  meters        Decimal      @db.Decimal(10, 2)
+  pricePerMeter Decimal      @db.Decimal(10, 2)
+  reference     String?
+  createdAt     DateTime     @default(now())
+
+  @@index([colorId, warehouseId, createdAt])
+}
+
+model Order {
+  id            String        @id @default(uuid())
+  orderNumber   String        @unique // internal reference, assigned at creation
+  invoiceNumber Int?          @unique // the real "Bill No." — assigned only once fulfilled, starts at 1
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  warehouseId   String
+  warehouse     Warehouse     @relation(fields: [warehouseId], references: [id])
+  priority      OrderPriority @default(NORMAL)
+  status        OrderStatus   @default(PENDING)
+  totalAmount   Decimal       @db.Decimal(10, 2) @default(0) // real amount, filled in at fulfillment
+  createdById   String
+  createdBy     User          @relation(fields: [createdById], references: [id])
+  items         OrderItem[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  fulfilledAt   DateTime?
+}
+
+// One line per color requested (up to 10 — one per possible color).
+model OrderItem {
+  id                   String  @id @default(uuid())
+  orderId              String
+  order                Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  colorId              String
+  color                Color   @relation(fields: [colorId], references: [id])
+  piecesRequested      Int // e.g. "10 pieces of Red"
+  sellingPricePerMeter Decimal @db.Decimal(10, 2) // price entered for THIS order, not the cost price
+  lineTotal            Decimal @db.Decimal(10, 2) @default(0) // filled in from actual allocated pieces
+
+  allocations OrderItemAllocation[]
+}
+
+// Which exact physical rolls were handed over to fulfill one order line.
+// This is what "you pick the pieces yourself" produces, and what the bill is built from.
+model OrderItemAllocation {
+  id              String    @id @default(uuid())
+  orderItemId     String
+  orderItem       OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  takkaId         String
+  takka           Takka     @relation(fields: [takkaId], references: [id])
+  metersAllocated Decimal   @db.Decimal(10, 2)
+  lineAmount      Decimal   @db.Decimal(10, 2)
+  createdAt       DateTime  @default(now())
+}
